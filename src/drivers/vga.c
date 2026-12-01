@@ -26,6 +26,12 @@ static void vga_copy(volatile u16 *dest, volatile u16 *src, size_t n)
 		dest[i] = src[i];
 }
 
+static void vga_fill(volatile u16 *dest, u16 value, size_t n)
+{
+	for (size_t i = 0; i < n; i++)
+		dest[i] = value;
+}
+
 /* Virtual screen level */
 
 static void screen_set_color(t_screen *s, t_vga_color fg, t_vga_color bg)
@@ -33,15 +39,23 @@ static void screen_set_color(t_screen *s, t_vga_color fg, t_vga_color bg)
 	s->color = (u8)(fg | (bg << 4));
 }
 
+static u16 screen_blank(const t_screen *s)
+{
+	return (vga_entry(' ', s->color));
+}
+
+static size_t screen_index(const t_screen *s)
+{
+	return (s->row * VGA_WIDTH + s->col);
+}
+
 static void screen_clear(t_screen *s)
 {
-	for (size_t i = 0; i < VGA_SIZE; i++)
-		s->buffer[i] = vga_entry(' ', s->color);
+	vga_fill(s->buffer, screen_blank(s), VGA_SIZE);
 	s->row = 0;
 	s->col = 0;
 }
 
-/* The buffer must be set by the caller before calling this */
 static void screen_init(t_screen *s)
 {
 	screen_set_color(s, VGA_GREEN, VGA_BLACK);
@@ -52,20 +66,16 @@ void vga_init(void)
 {
 	memset(g_screens, 0, sizeof(g_screens));
 	for (size_t i = 0; i < NB_SCREENS; i++) {
-		/* Only the active screen (0) points to the real VGA memory */
 		g_screens[i].buffer = (i == 0) ? VGA_MEMORY : g_backup[i];
 		screen_init(&g_screens[i]);
 	}
-	/* Reset in case vga_init is called twice */
 	g_current_screen = 0;
 }
 
-/* Move every line up by one and clear the last line */
 static void screen_scroll(t_screen *s)
 {
 	vga_copy(s->buffer, s->buffer + VGA_WIDTH, VGA_SIZE - VGA_WIDTH);
-	for (size_t i = VGA_SIZE - VGA_WIDTH; i < VGA_SIZE; i++) /* vga_set() */
-		s->buffer[i] = vga_entry(' ', s->color);
+	vga_fill(s->buffer + VGA_SIZE - VGA_WIDTH, screen_blank(s), VGA_WIDTH);
 	s->row = VGA_HEIGHT - 1;
 }
 
@@ -79,44 +89,40 @@ static void screen_newline(t_screen *s)
 
 static void screen_backspace(t_screen *s)
 {
-	if (s->col > 0) {
+	if (s->col > 0)
 		s->col--;
-	} else if (s->row > 0) {
+	else if (s->row > 0) {
 		s->row--;
 		s->col = VGA_WIDTH - 1;
-	} else {
+	} else
 		return ;
-	}
-	s->buffer[s->row * VGA_WIDTH + s->col] = vga_entry(' ', s->color);
+	s->buffer[screen_index(s)] = screen_blank(s);
+}
+
+static void screen_tab(t_screen *s)
+{
+	size_t n;
+
+	n = VGA_TAB_SIZE - (s->col % VGA_TAB_SIZE);
+
+	while (n--)
+		screen_putchar(s, ' ');
 }
 
 void screen_putchar(t_screen *s, char c)
 {
-	size_t n;
-
-	if (c == '\n') {
+	if (c == '\n')
 		screen_newline(s);
-		return ;
-	}
-	if (c == '\b') {
+	else if (c == '\b')
 		screen_backspace(s);
-		return ;
+	else if (c == '\t')
+		screen_tab(s);
+	else if (isprint(c)) {
+		s->buffer[screen_index(s)] = vga_entry(c, s->color);
+		s->col++;
+		if (s->col >= VGA_WIDTH)
+			screen_newline(s);
 	}
-	if (c == '\t') {
-		/* Pad with spaces up to the next tab stop */
-		n = VGA_TAB_SIZE - (s->col % VGA_TAB_SIZE);
-		while (n--)
-			screen_putchar(s, ' ');
-		return ;
-	}
-	/* Ignore other control characters */
-	if (!isprint(c))
-		return ;
-
-	s->buffer[s->row * VGA_WIDTH + s->col] = vga_entry(c, s->color);
-	s->col++;
-	if (s->col >= VGA_WIDTH)
-		screen_newline(s);
 }
 
 void screen_putstr(t_screen *s, const char *str)
@@ -132,22 +138,20 @@ t_screen *screen_current(void)
 
 void screen_switch(size_t index)
 {
-	t_screen *old;
-	t_screen *new;
+	t_screen *from;
+	t_screen *to;
 
 	if (index >= NB_SCREENS || index == g_current_screen)
 		return ;
 
-	old = &g_screens[g_current_screen];
-	new = &g_screens[index];
+	from = &g_screens[g_current_screen];
+	to = &g_screens[index];
 
-	/* Save what is displayed into the old screen's backup */
 	vga_copy(g_backup[g_current_screen], VGA_MEMORY, VGA_SIZE);
-	old->buffer = g_backup[g_current_screen];
+	from->buffer = g_backup[g_current_screen];
 
-	/* Display the new screen */
-	vga_copy(VGA_MEMORY, new->buffer, VGA_SIZE);
-	new->buffer = VGA_MEMORY;
+	vga_copy(VGA_MEMORY, to->buffer, VGA_SIZE);
+	to->buffer = VGA_MEMORY;
 
 	g_current_screen = index;
 }
