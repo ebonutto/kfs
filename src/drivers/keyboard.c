@@ -8,7 +8,8 @@
 #define KBD_DATA   0x60
 #define KBD_STATUS 0x64
 
-#define SC_RELEASE 0x80 /* bit 7 set: key released */
+#define KBD_STATUS_OBF 0x01 /* bit 0 set : output buffer full */
+#define SC_RELEASE     0x80 /* bit 7 set: key released */
 
 #define SC_LSHIFT 0x2A
 #define SC_RSHIFT 0x36
@@ -88,7 +89,7 @@ char keyboard_getchar(void)
 	bool released;
 	char c;
 
-	if (!(inb(KBD_STATUS) & 1))
+	if (!(inb(KBD_STATUS) & KBD_STATUS_OBF))
 		return (0);
 
 	scancode = inb(KBD_DATA);
@@ -135,14 +136,6 @@ bool keyboard_macro(char c)
 	if (!keyboard_ctrl())
 		return (false);
 
-	if (tolower(c) == 'a') {
-		screen_prev();
-		return (true);
-	}
-	if (tolower(c) == 'd') {
-		screen_next();
-		return (true);
-	}
 	if (c >= '1' && c <= '1' + NB_SCREENS - 1) {
 		screen_switch(c - '1');
 		return (true);
