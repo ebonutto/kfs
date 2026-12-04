@@ -10,10 +10,7 @@
 static t_screen g_screens[NB_SCREENS];
 static size_t   g_current_screen = 0;
 
-/* Saved content of the screens that are not displayed */
 static u16 g_backup[NB_SCREENS][VGA_SIZE];
-
-/* Hardware level: VGA cell format and video memory */
 
 static u16 vga_entry(char c, u8 color)
 {
@@ -31,8 +28,6 @@ static void vga_fill(volatile u16 *dest, u16 value, size_t n)
 	for (size_t i = 0; i < n; i++)
 		dest[i] = value;
 }
-
-/* Virtual screen level */
 
 static void screen_set_color(t_screen *s, t_vga_color fg, t_vga_color bg)
 {
